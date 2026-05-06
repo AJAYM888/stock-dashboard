@@ -10,8 +10,8 @@ app = FastAPI(title="Stock Decision System API")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],    # allow all origins
-    allow_credentials=True,
+    allow_origins=["*"],
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
