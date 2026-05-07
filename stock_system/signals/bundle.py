@@ -21,8 +21,8 @@ class SignalBundle:
     primary_risk:        str
     primary_opportunity: str
     confidence:          str
-    context_summary:     str        # what context dominated weights
-    weights_used:        dict       # the actual weights applied
+    context_summary:     str
+    weights_used:        dict
 
 
 def _recommendation(score: float) -> str:
@@ -44,9 +44,10 @@ def _primary_risk(tech, fund, macro) -> str:
     if fund  and fund.valuation_signal == "expensive":
         risks.append("Valuation stretched vs historical average")
     if macro and macro.vix_regime in ("elevated", "fear"):
-        risks.append(f"India VIX elevated ({macro.india_vix:.1f}) — market uncertainty")
+        vix_str = f"{macro.india_vix:.1f}" if macro.india_vix else "N/A"
+        risks.append(f"India VIX elevated ({vix_str}) — market uncertainty")
     if macro and macro.fii_trend == "selling":
-        risks.append(f"FIIs net selling — institutional outflows")
+        risks.append("FIIs net selling — institutional outflows")
     return risks[0] if risks else "No significant risks identified"
 
 
@@ -61,7 +62,7 @@ def _primary_opportunity(tech, fund, macro) -> str:
     if fund  and (fund.pat_growth_yoy or 0) > 20:
         opps.append(f"Strong earnings growth {fund.pat_growth_yoy:.1f}% YoY")
     if macro and macro.fii_trend == "buying":
-        opps.append(f"FIIs net buying — institutional confidence")
+        opps.append("FIIs net buying — institutional confidence")
     if macro and macro.market_regime == "risk_on":
         opps.append("Broad market in risk-on mode")
     return opps[0] if opps else "No strong opportunity at current levels"
@@ -75,19 +76,19 @@ def build_bundle(symbol: str, time_horizon: str = "medium") -> SignalBundle:
     macro = compute_macro()
     hist  = compute_historical(symbol)
 
-    # ── Phase 4: Contextual weighting ─────────
+    # Phase 4: Contextual weighting
     context = detect_context(symbol, technical=tech, macro=macro,
                              time_horizon=time_horizon)
     weights = compute_weights(context)
     print_weights(context, weights)
 
-    # Historical score: positive if more rallies than corrections recently
+    # Historical score
     hist_score = None
     if hist:
         recent_moves = [m for m in hist.moves if m.start_date.year >= date.today().year - 1]
-        rallies = sum(1 for m in recent_moves if m.direction == "rally")
+        rallies     = sum(1 for m in recent_moves if m.direction == "rally")
         corrections = sum(1 for m in recent_moves if m.direction == "correction")
-        hist_score = (rallies - corrections) / max(len(recent_moves), 1) * 100
+        hist_score  = (rallies - corrections) / max(len(recent_moves), 1) * 100
 
     overall = apply_weights(
         weights,
@@ -143,26 +144,40 @@ def _print_bundle(b: SignalBundle):
 
     if b.technical:
         t = b.technical
+        adx_label = 'strong' if t.adx > 30 else 'moderate' if t.adx > 18 else 'weak'
         c.print(f"\n[cyan]Technical[/cyan]  score={t.overall_score:+.1f}")
-        c.print(f"  Close ₹{t.close:,.2f}  RSI {t.rsi_14:.1f} ({t.rsi_signal})  ADX {t.adx:.1f} ({b.technical and 'strong' if t.adx>30 else 'moderate' if t.adx>18 else 'weak'})")
+        c.print(f"  Close ₹{t.close:,.2f}  RSI {t.rsi_14:.1f} ({t.rsi_signal})  ADX {t.adx:.1f} ({adx_label})")
         c.print(f"  Trend: {t.trend_signal}  MACD: {t.macd_signal}")
         c.print(f"  EMA20 ₹{t.ema_20:,.2f}  EMA50 ₹{t.ema_50:,.2f}  EMA200 ₹{t.ema_200:,.2f}")
         c.print(f"  S1 ₹{t.s1:,.2f}  S2 ₹{t.s2:,.2f}  |  R1 ₹{t.r1:,.2f}  R2 ₹{t.r2:,.2f}")
-        c.print(f"  52W: High ₹{t.high_52w:,.2f} ({t.pct_from_52w_high:+.1f}%)  Low ₹{t.low_52w:,.2f} ({t.pct_from_52w_low:+.1f}%)")
+        c.print(f"  52W: High ₹{t.high_52w:,.2f} ({t.pct_from_52w_high:+.1f}%)  "
+                f"Low ₹{t.low_52w:,.2f} ({t.pct_from_52w_low:+.1f}%)")
 
     if b.fundamental:
         f = b.fundamental
         c.print(f"\n[cyan]Fundamental[/cyan]  score={f.overall_score:+.1f}")
-        c.print(f"  PE {f.pe or 'N/A'}  PB {f.pb or 'N/A'}  ROE {f.roe or 'N/A'}")
-        c.print(f"  PAT YoY: {f.pat_growth_yoy:+.1f}%" if f.pat_growth_yoy else "  PAT growth: building history...")
+        pe_str  = f"{f.pe:.1f}"  if f.pe  else "N/A"
+        pb_str  = f"{f.pb:.1f}"  if f.pb  else "N/A"
+        roe_str = f"{f.roe:.1f}" if f.roe else "N/A"
+        c.print(f"  PE {pe_str}  PB {pb_str}  ROE {roe_str}")
+        if f.pat_growth_yoy is not None:
+            c.print(f"  PAT YoY: {f.pat_growth_yoy:+.1f}%")
+        else:
+            c.print(f"  PAT growth: building history...")
         c.print(f"  Last quarter: {f.last_quarter}  Earnings: {f.growth_signal}")
 
     if b.macro:
         m = b.macro
         c.print(f"\n[cyan]Macro[/cyan]  score={m.overall_score:+.1f}")
-        c.print(f"  VIX {m.india_vix:.1f} ({m.vix_regime})  Nifty: {m.nifty_trend}")
-        c.print(f"  FII 7D: ₹{m.fii_net_7d:+,.0f}Cr ({m.fii_trend})" if m.fii_net_7d else "  FII: limited data")
-        c.print(f"  Crude 1M: {m.crude_1m_ret:+.1f}%  Gold 1M: {m.gold_1m_ret:+.1f}%" if m.crude_1m_ret else "")
+        vix_str   = f"{m.india_vix:.1f}"    if m.india_vix    else "N/A"
+        crude_str = f"{m.crude_1m_ret:+.1f}%" if m.crude_1m_ret else "N/A"
+        gold_str  = f"{m.gold_1m_ret:+.1f}%"  if m.gold_1m_ret  else "N/A"
+        c.print(f"  VIX {vix_str} ({m.vix_regime})  Nifty: {m.nifty_trend}")
+        if m.fii_net_7d is not None:
+            c.print(f"  FII 7D: ₹{m.fii_net_7d:+,.0f}Cr ({m.fii_trend})")
+        else:
+            c.print(f"  FII: limited data")
+        c.print(f"  Crude 1M: {crude_str}  Gold 1M: {gold_str}")
 
     if b.historical:
         h = b.historical
